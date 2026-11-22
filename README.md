@@ -51,17 +51,38 @@ also have items in the training split.
 ese_calibration_homework.ipynb   main deliverable (executed, with outputs)
 ese_calibration_homework.py      same notebook in percent format (py:percent)
 requirements.txt
-data/                            put the DataCo dataset here (not versioned, see below)
+data/                            ⚠️ YOU must put DataCoSupplyChainDataset.csv here (not versioned, see below)
 results/decision_layer_results.csv   frozen holdout predictions of the paper's decision model (input)
 results/ese_calibration/         figures, tables, DAGitty models, ASP program produced by the notebook
 scripts_and_models/12_decision_layer.py      regenerates decision_layer_results.csv (needs lightgbm)
 scripts_and_models/18_calibration_analysis.py the paper's original calibration analysis (for comparison)
 ```
 
+## ⚠️ Required: download the dataset first
+
+The dataset is **not included in this repository** (it is ~96 MB). The notebook **will not run** until you
+download it and place it at exactly this path:
+
+```
+empirical_data_modeling/data/DataCoSupplyChainDataset.csv
+```
+
+1. Download **`DataCoSupplyChainDataset.csv`** from one of these sources (same file):
+   - Kaggle: <https://www.kaggle.com/datasets/shashwatwork/dataco-smart-supply-chain-for-big-data-analysis>
+     (requires a free Kaggle account)
+   - Mendeley Data (no account needed, CC BY 4.0): <https://data.mendeley.com/datasets/8gx2fvg2k6/5>
+2. Put the file in the `data/` folder of this repository. Keep the file name **exactly**
+   `DataCoSupplyChainDataset.csv`, because the notebook and scripts read it from `data/DataCoSupplyChainDataset.csv`.
+3. Check that it is in the right place:
+   ```bash
+   ls -lh data/DataCoSupplyChainDataset.csv    # ~96 MB, 180,519 rows
+   ```
+
+If the file is missing or in another folder, the first data cell fails with `FileNotFoundError`.
+
 ## How to run
 
-1. Download the **DataCo Smart Supply Chain** dataset (`DataCoSupplyChainDataset.csv`, ~96 MB) from Kaggle and
-   place it in `data/`. It is not versioned because of its size.
+1. Make sure the dataset is in `data/` (see the section above).
 2. Create an environment and install the requirements:
    ```bash
    python -m venv venv && source venv/bin/activate
