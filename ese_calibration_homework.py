@@ -25,6 +25,9 @@
 #
 # Calibration is the *confidence* property of trustworthy AI (xAI lecture, 12 Oct): a decision layer can only be
 # validated against its requirements if a stated probability means what it says.
+#
+# *Use of generative AI:* the notebook code and text were written with the assistance of Claude (Anthropic), in line
+# with the course's technical use of GenAI. Every number is computed by the code below; see the README for details.
 
 # %%
 import json

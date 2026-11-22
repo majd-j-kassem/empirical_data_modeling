@@ -54,6 +54,20 @@ All claims are collected with their tests in `results/ese_calibration/hypothesis
 Side finding for the paper: the original 80/20 split is item-level, and 85 % of holdout items belong to orders that
 also have items in the training split.
 
+## Use of generative AI
+
+This course lists the use of GenAI among its objectives, for technical tasks such as code generation,
+information structuring, model generation and diagram creation. In that spirit, and for transparency:
+
+- **Author's own work:** the research question and the homework proposal, the dataset choice, the predictive model,
+  and the SAP-oriented decision layer and human-in-the-loop policy (from the author's ICIES 2026 paper).
+- **AI-assisted (Claude, Anthropic):** writing and structuring the analysis notebook code, including the causal DAG
+  tests, calibration methods, bootstrap, ASP and FCA cells. Also drafting the explanatory text, the figures and this
+  README.
+- **Verification:** every number in the notebook and in this README is computed by the code in this repository. The
+  notebook runs end-to-end from the raw data and reproduces all outputs (fixed random seeds). The author is
+  responsible for the content and its interpretation.
+
 ## Repository layout
 
 ```
