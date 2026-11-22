@@ -1,0 +1,81 @@
+# Decision-Relevant Risk Calibration in Supply Chain Operations
+
+**Empirical Systems Engineering and Modeling (ESE 2026), BME VIK – Homework**
+Majd Kassem · PhD student
+
+## Research question
+
+How does probability calibration near operational risk thresholds affect qualitative risk classification
+(LOW / MEDIUM / HIGH) and the resulting decision-support workflow?
+
+The project extends the ICIES 2026 paper *An Explainable AI Decision Layer for Human-in-the-loop SAP ERP Workflow
+Integration in Supply Chain Operations*. That paper reports global calibration (Brier score, ECE). This homework asks
+whether the model is calibrated **where decisions are made**, at the landmarks 0.50 and 0.75 that map
+probabilities onto the qualitative risk classes driving the SAP-oriented decision layer.
+
+## Course methods used
+
+| Phase | Method | Notebook section |
+|---|---|---|
+| Data analysis | Profiling, EDA, Cramér's V association profile | §1 |
+| Engineering modelling | Causal DAG, d-separation implications, stratified χ² CI tests, DAG falsification and revision | §2 |
+| Data analysis | Global and local calibration, conditioning on the causal driver | §3–§4 |
+| Model construction | Qualitative abstraction: landmarks, regions, region profiles, transitions, landmark sources | §5 |
+| Validation | Order-disjoint calibration/evaluation split, paired cluster bootstrap | §6 |
+| Reasoning | Answer Set Programming: consistency check and landmark optimisation | §7 |
+| Reasoning | Formal Concept Analysis of operating modes | §8 |
+
+## Key findings
+
+1. **Causal model.** The domain-prior DAG is falsified: order status is associated with lateness and is fully
+   determined by payment type, because cancelled and fraud-suspected orders are always labelled "not late". The
+   revised DAG has no violated implication. Given the model's features, lateness depends on the shipping mode only.
+2. **Hidden miscalibration.** The class-weighted model behind the decision layer has holdout ECE ≈ 0.037. That is
+   about 5× the 0.007 reported for the un-weighted model, and it under-predicts risk for every shipping mode.
+3. **The error sits on a landmark.** Second Class orders are predicted ≈ 0.73 but are late ≈ 77 % of the time, so
+   the original MEDIUM class breaks its own qualitative promise.
+4. **Recalibration** (Platt, selected by order-grouped CV) lowers evaluation ECE from 0.038 to 0.008 and makes every
+   class consistent. About 14 % of items change class, all Second Class orders moving MEDIUM → HIGH.
+5. **Workflow impact.** Review load is almost unchanged (34.9 % → 35.4 %), but escalation load nearly doubles
+   (17.5 % → 31.2 %). Late capture by expedite actions rises from 29.6 % to 48.8 %, while HIGH precision falls from
+   0.93 to 0.86. All differences are significant under a paired order-level bootstrap.
+6. **Reasoning.** ASP selects τ_HIGH = 0.755 as the cheapest robust landmark that keeps every class consistent.
+   FCA confirms in rule form that "raw MEDIUM ⇒ calibrated HIGH".
+
+Side finding for the paper: the original 80/20 split is item-level, and 85 % of holdout items belong to orders that
+also have items in the training split.
+
+## Repository layout
+
+```
+ese_calibration_homework.ipynb   main deliverable (executed, with outputs)
+ese_calibration_homework.py      same notebook in percent format (py:percent)
+requirements.txt
+data/                            put the DataCo dataset here (not versioned, see below)
+results/decision_layer_results.csv   frozen holdout predictions of the paper's decision model (input)
+results/ese_calibration/         figures, tables, DAGitty models, ASP program produced by the notebook
+scripts_and_models/12_decision_layer.py      regenerates decision_layer_results.csv (needs lightgbm)
+scripts_and_models/18_calibration_analysis.py the paper's original calibration analysis (for comparison)
+```
+
+## How to run
+
+1. Download the **DataCo Smart Supply Chain** dataset (`DataCoSupplyChainDataset.csv`, ~96 MB) from Kaggle and
+   place it in `data/`. It is not versioned because of its size.
+2. Create an environment and install the requirements:
+   ```bash
+   python -m venv venv && source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. Run the notebook **from the repository root** (it uses relative paths):
+   ```bash
+   jupyter notebook ese_calibration_homework.ipynb    # Run → Run All Cells
+   ```
+   or run it as a script: `python ese_calibration_homework.py`. Runtime is about 20 seconds.
+
+Optional: `pip install clingo` solves the ASP program with clingo; without it, an equivalent exhaustive search
+is used. `pip install ydata-profiling` also writes an HTML profiling report. To regenerate the frozen predictions,
+run `python scripts_and_models/12_decision_layer.py` (requires `lightgbm`).
+
+DAGitty models (`results/ese_calibration/dag_v1.dagitty`, `dag_v2.dagitty`) can be pasted into
+[dagitty.net](https://dagitty.net) to reproduce the causal diagrams.

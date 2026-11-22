@@ -1,0 +1,12 @@
+# dataset (download from Kaggle, see README)
+data/*.csv
+
+# environments and caches
+venv/
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+
+# optional generated report
+results/ese_calibration/profile_report.html

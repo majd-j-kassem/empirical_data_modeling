@@ -1,0 +1,12 @@
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+scikit-learn>=1.4
+matplotlib>=3.8
+notebook
+ipykernel
+
+# optional
+# clingo            # solve the ASP program with clingo (§7)
+# ydata-profiling   # HTML profiling report (§1)
+# lightgbm          # regenerate frozen predictions (scripts_and_models/12_decision_layer.py)

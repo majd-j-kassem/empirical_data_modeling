@@ -1,0 +1,32 @@
+{
+  "dag_v1_violated_implications": 2,
+  "dag_v2_violated_implications": 0,
+  "decision_model_holdout_ECE": 0.0367,
+  "paper_reported_ECE_unweighted_model": 0.0067,
+  "signed_gap_at_0.75_holdout": 0.0361,
+  "second_class_pred_vs_observed": [
+    0.729,
+    0.768
+  ],
+  "chosen_method": "Platt",
+  "eval_ECE_uncalibrated": 0.038,
+  "eval_ECE_calibrated": 0.008,
+  "items_changing_class_pct": 14.28,
+  "escalation_load": [
+    0.1747,
+    0.3118
+  ],
+  "review_load": [
+    0.3486,
+    0.3543
+  ],
+  "late_capture_HIGH": [
+    0.2959,
+    0.4884
+  ],
+  "HIGH_precision": [
+    0.9287,
+    0.8588
+  ],
+  "asp_selected_tau_high": 0.755
+}

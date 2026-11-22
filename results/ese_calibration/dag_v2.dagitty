@@ -1,0 +1,28 @@
+dag {
+LateDelivery [outcome]
+Logistics [latent]
+Market
+OrderContext [latent]
+OrderRegion
+OrderStatus
+PaymentType
+Price
+Quantity
+RealDays
+ScheduledDays
+Segment
+ShippingMode [exposure]
+ShippingMode -> ScheduledDays
+ShippingMode -> RealDays
+Logistics -> RealDays
+ScheduledDays -> LateDelivery
+RealDays -> LateDelivery
+Market -> OrderRegion
+OrderContext -> Market
+OrderContext -> Segment
+OrderContext -> Price
+OrderContext -> Quantity
+OrderContext -> PaymentType
+PaymentType -> OrderStatus
+OrderStatus -> LateDelivery
+}

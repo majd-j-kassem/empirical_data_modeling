@@ -1,0 +1,16 @@
+if,then,support (cells)
+calibrated inconsistent,observed=MEDIUM,2
+calibrated=LOW,raw=LOW,10
+observed=HIGH,calibrated consistent,9
+observed=HIGH,calibrated=HIGH,9
+observed=LOW,calibrated consistent,9
+observed=LOW,calibrated=LOW,9
+observed=LOW,raw consistent,9
+observed=LOW,raw=LOW,9
+observed=MEDIUM,calibrated inconsistent,2
+raw=HIGH,calibrated consistent,5
+raw=HIGH,calibrated=HIGH,5
+raw=HIGH,observed=HIGH,5
+raw=HIGH,raw consistent,5
+raw=LOW,calibrated=LOW,10
+raw=MEDIUM,calibrated=HIGH,5
