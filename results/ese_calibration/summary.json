@@ -8,25 +8,33 @@
     0.729,
     0.768
   ],
-  "chosen_method": "Platt",
+  "chosen_method": "PriorShift",
   "eval_ECE_uncalibrated": 0.038,
-  "eval_ECE_calibrated": 0.008,
-  "items_changing_class_pct": 14.28,
+  "eval_ECE_calibrated": 0.0064,
+  "items_changing_class_pct": 14.05,
   "escalation_load": [
     0.1747,
-    0.3118
+    0.3094
   ],
   "review_load": [
     0.3486,
-    0.3543
+    0.3545
   ],
   "late_capture_HIGH": [
     0.2959,
-    0.4884
+    0.4847
   ],
   "HIGH_precision": [
     0.9287,
-    0.8588
+    0.8591
   ],
-  "asp_selected_tau_high": 0.755
+  "asp_selected_tau_high": 0.755,
+  "train_prior": 0.5483,
+  "eval_ECE_prior_shift": 0.0064,
+  "calibration_test_p_uncalibrated": 0.001,
+  "calibration_test_p_calibrated": 0.2527,
+  "expected_overrides": [
+    0.0401,
+    0.05
+  ]
 }

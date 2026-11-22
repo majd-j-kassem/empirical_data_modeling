@@ -1,0 +1,9 @@
+id,hypothesis,method,evidence,test outcome,decision
+H1,Order status is unrelated to lateness (DAG v1),stratified χ² + effect size,"χ² p_holm=0.0e+00, V=0.23",VIOLATED,rejected → DAG revised
+H2,"Given mode and status, market/region/segment/price/quantity carry no information on lateness (DAG v2)","22 χ² CI tests, Holm","0 violated, 6 weak",holds,supported
+H3,The decision model is calibrated,parametric calibration test + lineup,"ECE=0.0380, p=0.0010",rejected,rejected
+H4,The miscalibration is caused by class weighting,0-parameter prior-shift correction,ECE 0.0380 → 0.0064,consistent,supported
+H5,"The original MEDIUM region keeps its promise [0.50, 0.75)",landmark consistency,observed late rate 0.767,violated,rejected
+H6,After PriorShift calibration the probabilities are calibrated,parametric calibration test,"ECE=0.0064, p=0.253",holds,supported
+H7,Calibration leaves the human-review load practically unchanged,paired cluster bootstrap,"Δ=+0.0059 [+0.0047, +0.0071]",small,supported (< 1 pp)
+H8,Calibration increases escalation and late capture,paired cluster bootstrap,"Δesc=+0.135, Δcapture=+0.189",significant,supported
