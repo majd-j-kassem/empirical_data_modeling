@@ -15,7 +15,7 @@
 # |---|---|---|
 # | Data analysis | Profiling, EDA, association measures (EDA 21/28 Sep, Profiling 1 Oct) | §1 |
 # | Engineering modelling | Causal DAG, testable implications, χ² CI tests, DAG revision (Causality 17/21 Sep, Causal-model-guided EDA 15 Oct) | §2 |
-# | Data analysis | Global and local calibration, conditioning on the causal driver | §3–§4 |
+# | Data analysis | Global and local calibration, conditioning on the shipping-mode stratum | §3–§4 |
 # | Model construction | Qualitative abstraction: landmarks, regions, region profiles, transitions (Qualitative reasoning 8 Oct) | §5 |
 # | Validation | Independent, order-grouped evaluation; paired cluster bootstrap | §6 |
 # | Reasoning | Answer Set Programming: consistency check and landmark optimisation (ASP 29 Oct) | §7 |
@@ -31,6 +31,8 @@
 
 # %%
 import json
+import runpy
+from validation_utils import split_training_orders, order_view, order_calibration_test
 import warnings
 from itertools import combinations
 from pathlib import Path
@@ -52,7 +54,7 @@ pd.set_option("display.precision", 4)
 SEED = 42
 DATA_PATH = Path("data/DataCoSupplyChainDataset.csv")
 PRED_PATH = Path("results/decision_layer_results.csv")   # frozen holdout predictions of the paper's decision model
-OUT = Path("results/ese_calibration")
+OUT = Path("results/ese_calibration_grouped")
 OUT.mkdir(parents=True, exist_ok=True)
 
 # Landmarks used by the decision layer (12_decision_layer.py :: classify_risk)
@@ -330,7 +332,7 @@ def test_dag(dag, df):
     res["p_holm"] = np.minimum(1, np.maximum.accumulate(res["p"] * (m - np.arange(m))))
     res["verdict"] = np.where(res["dof"] == 0, "untestable (deterministic)",
                      np.where((res["p_holm"] < 0.05) & (res["cramers_v"] >= 0.10), "VIOLATED",
-                     np.where(res["p_holm"] < 0.05, "weak", "holds")))
+                     np.where(res["p_holm"] < 0.05, "weak", "not rejected")))
     return res
 
 print(dag_v1.dagitty())
@@ -393,42 +395,33 @@ fig.text(0.5, 0.01, "blue = exposure · red = outcome · dotted = latent · oran
 fig.tight_layout(); fig.savefig(OUT / "fig3_causal_dags.png", bbox_inches="tight"); plt.show()
 
 # %% [markdown]
-# **Causal-modelling findings.**
-# * After revision, no implication of DAG v2 is violated: each one holds or is practically negligible (V < 0.10),
-#   and one is untestable because status determines payment type. Region, market, customer
-#   segment, price and quantity carry **no information about lateness beyond the shipping mode**.
-# * The only genuine causal mechanism is `ShippingMode → RealDays` (with latent logistics state). The arrows into
-#   `LateDelivery` are a **definition** (late := real > scheduled, unless the order is cancelled or under fraud review).
-# * **Consequence for the decision model:** with the paper's features, the best achievable predictor is essentially
-#   one probability per shipping mode. The four probability clusters seen below are therefore the *correct*
-#   structure, and the decision question reduces to **where those clusters sit relative to the landmarks**,
-#   which is a calibration question.
+# **Interpretation.** Conditional-independence tests can identify conflicts with a proposed DAG.
+# Failure to reject an implication does not establish independence or identify a causal graph.
+# This revision was informed by the same data and is exploratory. Shipping mode is a useful
+# stratification variable, but these checks do not prove that other features are irrelevant.
 
 # %% [markdown]
-# ## 3 · Frozen decision model: predictions on the independent holdout
-# The probabilities analysed here come from the **exact model behind the paper's decision layer**
-# (`12_decision_layer.py`: LightGBM, `class_weight="balanced"`, 80/20 stratified split, seed 42), stored in
-# `results/decision_layer_results.csv`. The model is not retrained. The paper's calibration table
-# (`18_calibration_analysis.py`) evaluated a *different* configuration **without** class weighting.
-# Class weighting is known to distort probabilities, so the decision model must be checked on its own.
-#
-# The holdout rows are mapped back to their `Order Id` by replaying the same deterministic split. This lets
-# every later split and bootstrap respect the order structure.
+# ## 3 · Homework retraining with order-disjoint data
+# The original paper and its frozen predictions remain unchanged. This experiment retrains the same
+# configuration using approximately 60% of orders; the remaining orders are split into calibration
+# and evaluation sets below. All preprocessing is fitted on training items only.
+# Outputs are written separately from the original frozen-model analysis.
 
 # %%
-if not PRED_PATH.exists():
-    raise FileNotFoundError(f"{PRED_PATH} missing – run scripts_and_models/12_decision_layer.py first (needs lightgbm).")
-
-hold = pd.read_csv(PRED_PATH)
-_, test_idx = train_test_split(np.arange(len(raw)), test_size=0.20, stratify=raw[TARGET].astype(int), random_state=42)
-feat = ["Shipping Mode", "Market", "Order Region", "Order Item Quantity", "Product Price"]
-assert (raw.iloc[test_idx][feat].astype(str).values == hold[feat].astype(str).values).all(), "split replay mismatch"
-assert (raw.iloc[test_idx][TARGET].values == hold["actual_late_delivery"].values).all()
-hold["Order Id"] = raw.iloc[test_idx]["Order Id"].values
-TRAIN_PRIOR = float(np.delete(raw[TARGET].values, test_idx).mean())   # late rate the model was trained on
-shared = hold["Order Id"].isin(set(np.delete(raw["Order Id"].values, test_idx))).mean()
-print(f"Split replay verified. Holdout: {len(hold)} items from {hold['Order Id'].nunique()} orders.")
-print(f"Holdout items whose order also has items in the training split: {shared:.1%}  (item-level split → order leakage)")
+from sklearn.pipeline import Pipeline
+original = runpy.run_path("scripts_and_models/12_decision_layer.py")
+train_idx, hold_idx = split_training_orders(raw, TARGET, SEED)
+feat = original["FEATURES"]
+pipeline = Pipeline([("preprocessor", original["build_preprocessor"]()),
+                     ("model", original["build_model"]())])
+pipeline.fit(raw.iloc[train_idx][feat], raw.iloc[train_idx][TARGET].astype(int))
+hold = raw.iloc[hold_idx][feat + ["Order Id"]].copy().reset_index(drop=True)
+hold["actual_late_delivery"] = raw.iloc[hold_idx][TARGET].to_numpy().astype(int)
+hold["predicted_probability"] = pipeline.predict_proba(hold[feat])[:, 1]
+TRAIN_PRIOR = float(raw.iloc[train_idx][TARGET].mean())
+assert not set(raw.iloc[train_idx]["Order Id"]) & set(hold["Order Id"])
+hold.to_csv(OUT / "grouped_holdout_predictions.csv", index=False)
+print(f"Training items: {len(train_idx)}; holdout items: {len(hold)}; shared orders: 0")
 
 p_all = hold["predicted_probability"].to_numpy()
 y_all = hold["actual_late_delivery"].to_numpy().astype(int)
@@ -479,9 +472,9 @@ baseline = pd.DataFrame([calibration_report(y_all, p_all, "decision model – fu
 print(baseline.T)
 
 # %% [markdown]
-# ### 4.2 Conditioning on the causal driver
-# The DAG says that, for these features, lateness depends only on the shipping mode. The natural EDA view is
-# therefore calibration **within each stratum of the causal driver** (brushing by shipping mode).
+# ### 4.2 Conditioning on the shipping-mode stratum
+# The exploratory analysis motivates examining shipping-mode strata. The natural EDA view is
+# therefore calibration **within each shipping-mode stratum** (brushing by shipping mode).
 
 # %%
 strat = (pd.DataFrame({"mode": m_all, "p": p_all, "y": y_all}).groupby("mode")
@@ -494,19 +487,14 @@ strat["class by observed rate"] = pd.cut(strat["observed"], [0, TAU_MED, TAU_HIG
 print(strat)
 
 # %% [markdown]
-# **Finding 1.** The model that drives the decision layer has ECE ≈ **0.037**, about **5×** the 0.007 reported
-# for the un-weighted model. Every shipping-mode stratum is **under-predicted**. For Second Class the
-# under-prediction changes the **qualitative** answer: predicted MEDIUM, observed HIGH.
-#
-# **Mechanism (engineering model of the learner).** `class_weight="balanced"` trains the model as if both classes
-# were equally frequent (effective prior 0.5), but the true training prior is π ≈ 0.548. By Bayes' rule the
-# correct posterior odds are the model's odds multiplied by π/(1−π). This **prior-shift correction** has no
-# fitted parameters and uses no outcome data. The `prior-shift corrected` column reproduces the observed late rate
-# of every mode to within about 0.003, so the miscalibration is explained by a *design choice*, not by noise.
+# Class weighting is a plausible source of calibration distortion. Prior-shift correction is a
+# mechanism-motivated candidate, exact only under the weighted-posterior assumptions. It uses the
+# training-label prevalence, but no calibration/evaluation labels to fit its map. Improvement alone
+# does not prove class weighting is the sole cause. Results below must be recomputed after retraining.
 
 # %% [markdown]
 # ### 4.3 Independent, order-grouped split for recalibration
-# The 36,104 holdout predictions were never used for training. They are split **by order** (no order on both
+# The order-disjoint holdout predictions were never used for training. They are split **by order** (no order on both
 # sides; stratified on the outcome) into a **calibration set**, used only to fit calibration maps, and an
 # **evaluation set**, used only for the final comparison. The method is selected by order-grouped 5-fold CV
 # inside the calibration set.
@@ -636,7 +624,7 @@ print(sem.to_string(index=False))
 
 # %% [markdown]
 # ### 5.2 Region profiles and state transitions
-# *Who* is in each qualitative region (by the causal driver), and how do items move between regions when the
+# *Who* is in each qualitative region (by the shipping-mode stratum), and how do items move between regions when the
 # probabilities are calibrated?
 
 # %%
@@ -659,7 +647,7 @@ print("Shipping modes of items moving MEDIUM → HIGH:", pd.Series(m_ev[mh]).val
 # The lecture distinguishes three sources of landmarks. We compare them on the evaluation set:
 # * **Requirements**: the business thresholds 0.50 / 0.75, applied to raw and to calibrated probabilities.
 # * **Statistics**: the valleys of the probability density (natural breaks between clusters).
-# * **Operating modes**: one qualitative state per shipping mode (the causal driver itself).
+# * **Operating modes**: one qualitative state per shipping mode (the shipping-mode stratum itself).
 #
 # **Boundary mass** = share of items within ±0.02 of a landmark, i.e. items whose class could flip under a
 # tiny calibration error. Low boundary mass means a robust abstraction.
@@ -675,7 +663,7 @@ def density_valleys(p, lo=0.4, hi=0.95, bins=110):
     right = min((v for v in cand if v[0] > 0.80), key=lambda v: v[1])[0]
     return round(float(left), 3), round(float(right), 3)
 
-stat_lm = density_valleys(p_final)
+stat_lm = density_valleys(calibrators[CHOSEN].predict(p_cal))
 
 def scheme_eval(name, cls, p, landmarks):
     late = y_ev == 1
@@ -698,10 +686,9 @@ print(schemes.to_string(index=False))
 schemes.to_csv(OUT / "landmark_schemes.csv", index=False)
 
 # %% [markdown]
-# The "operating modes" scheme labels Second Class as MEDIUM, which reproduces the *original* error: an
-# abstraction by mode alone ignores the requirement that HIGH means ≥ 75 %. The requirement landmarks on
-# calibrated probabilities keep every class consistent, but they still lie close to a cluster (non-zero
-# boundary mass). This trade-off is quantified next.
+# The operating-mode labels are a manually specified comparator, not a learned partition.
+# Inspect the recomputed class rates and boundary mass; consistency is assessed descriptively,
+# not guaranteed by calibration or by the choice of a threshold.
 
 # %%
 taus = np.round(np.arange(0.65, 0.851, 0.005), 3)
@@ -726,10 +713,13 @@ print(f"Original model: moving τ_HIGH from 0.72 to 0.75 removes {s.loc[0.72] - 
 # every MEDIUM and HIGH order to review. On the **untouched evaluation set** we compare the workflow driven by
 # original vs calibrated probabilities.
 #
-# **Causal reading of the design.** Calibration is an *intervention* on the pipeline,
-# do(probability := calibrated). Both versions are applied to the **same** orders, so this is a paired,
-# counterfactual comparison: no confounding path exists and the adjustment set is empty. Uncertainty comes from
-# a **paired cluster bootstrap over orders** (2,000 resamples), so item dependence within an order is respected.
+# **Paired policy simulation.** Both policies are applied to the same historical records.
+# Differences describe routing under fixed observed outcomes, not causal effects of expediting
+# on delivery outcomes. Paired order-level bootstrap respects dependence among items of an order.
+# Workload is routed item volume, not measured staff effort or deduplicated order queues.
+# The calibration test and lineup use one outcome per order and mean item probability per order;
+# their estimand is order-weighted, while workflow and descriptive ECE metrics are item-weighted.
+# Not rejecting the calibration null is not proof of calibration.
 #
 # Indicators: review load (MEDIUM ∪ HIGH), escalation load (HIGH → expedite), late capture by expedite actions,
 # HIGH precision, missed late items in LOW (left to the automated standard process), and **expected overrides**:
@@ -786,27 +776,30 @@ cal_cmp.to_csv(OUT / "calibration_comparison.csv")
 
 # %% [markdown]
 # ### 6.1 Is the miscalibration real? Calibration test and lineup
-# **Logged hypothesis H0:** the probabilities are calibrated, i.e. each outcome is Bernoulli(p). Under H0 we simulate
+# **Logged hypothesis H0:** mean item probability is calibrated at order level, with independent orders. We simulate
 # outcomes from the predictions themselves (1,000 times) and compare the observed ECE with its null distribution.
 # The **lineup** checks the eye against chance: the real per-mode gap chart is hidden among 8 charts drawn under H0.
 # If the real panel stands out, the pattern beats chance (1 in 9 by luck). The answer is printed in the next cell.
 
 # %%
 rng_l = np.random.default_rng(SEED)
-def calib_test(y, p, n_sim=1000):
-    null = np.array([ece(rng_l.binomial(1, p), p) for _ in range(n_sim)])
-    obs = ece(y, p)
-    return obs, float(np.percentile(null, 95)), (1 + (null >= obs).sum()) / (1 + n_sim)
+def calib_test(y, p, groups, n_sim=1000):
+    return order_calibration_test(y, p, groups, ece, n_sim=n_sim, seed=SEED)
 
-ctest = pd.DataFrame([dict(zip(["observed ECE", "95th pct under H0", "p-value"], calib_test(y_ev, p)), model=m)
+ctest = pd.DataFrame([dict(zip(["observed ECE", "95th pct under H0", "p-value"], calib_test(y_ev, p, g_ev)), model=m)
                       for m, p in (("Uncalibrated", p_ev), (CHOSEN, cal_ev[CHOSEN]))]).set_index("model")
 print(ctest)
 
+lineup_orders = order_view(y_ev, p_ev, g_ev)
+lineup_orders["mode"] = pd.Series(m_all[idx_eval], index=g_ev).groupby(level=0).first().reindex(lineup_orders.index)
+lineup_y = lineup_orders.y.to_numpy()
+lineup_p = lineup_orders.p.to_numpy()
+lineup_mode = lineup_orders["mode"].to_numpy()
 LINEUP_POS = int(rng_l.integers(0, 9))
 fig, axes = plt.subplots(3, 3, figsize=(8.4, 6.0), sharey=True)
 for k, ax in enumerate(axes.flat):
-    y_panel = y_ev if k == LINEUP_POS else rng_l.binomial(1, p_ev)
-    gaps = [y_panel[m_ev == m].mean() - p_ev[m_ev == m].mean() for m in MODES]
+    y_panel = lineup_y if k == LINEUP_POS else rng_l.binomial(1, lineup_p)
+    gaps = [y_panel[lineup_mode == m].mean() - lineup_p[lineup_mode == m].mean() for m in MODES]
     ax.bar(range(4), gaps, color=C_BLUE, width=0.6)
     ax.axhline(0, color=INK2, lw=0.8)
     ax.set_xticks(range(4), ["Std", "Same", "2nd", "1st"], fontsize=8); ax.set_title(f"panel {k + 1}", fontsize=9)
@@ -814,7 +807,7 @@ fig.suptitle("Lineup: observed − predicted late rate per shipping mode. Which 
 fig.tight_layout(); fig.savefig(OUT / "fig8_lineup.png", bbox_inches="tight"); plt.show()
 
 # %%
-print(f"The real data is panel {LINEUP_POS + 1}: every mode is under-predicted, while the null panels scatter around 0.")
+print(f"The real order-level data is panel {LINEUP_POS + 1}; inspect the observed gaps rather than assuming their direction.")
 print("Picking it by luck has probability 1/9 ≈ 0.11; the formal test above gives p =",
       f"{ctest.loc['Uncalibrated', 'p-value']:.4f} for the original model.")
 
@@ -1012,22 +1005,22 @@ h_log = pd.DataFrame([
      *_row(res_v1, "OrderStatus ⫫ LateDelivery"), "rejected → DAG revised"),
     ("H2", "Given mode and status, market/region/segment/price/quantity carry no information on lateness (DAG v2)",
      f"{len(res_v2)} χ² CI tests, Holm", f"{(res_v2['verdict'] == 'VIOLATED').sum()} violated, {(res_v2['verdict'] == 'weak').sum()} weak",
-     "holds", "supported"),
+     "no large violation detected" if not (res_v2["verdict"] == "VIOLATED").any() else "violated", "exploratory"),
     ("H3", "The decision model is calibrated", "parametric calibration test + lineup",
      f"ECE={ctest.loc['Uncalibrated', 'observed ECE']:.4f}, p={ctest.loc['Uncalibrated', 'p-value']:.4f}", "rejected", "rejected"),
-    ("H4", "The miscalibration is caused by class weighting", "0-parameter prior-shift correction",
+    ("H4", "Prior correction is consistent with a class-weighting mechanism", "0-parameter prior-shift correction",
      f"ECE {cal_cmp.loc['Uncalibrated', 'ece']:.4f} → {cal_cmp.loc['PriorShift', 'ece']:.4f}", "consistent", "supported"),
     ("H5", "The original MEDIUM region keeps its promise [0.50, 0.75)", "landmark consistency",
-     f"observed late rate {med_obs:.3f}", "violated", "rejected"),
-    ("H6", f"After {CHOSEN} calibration the probabilities are calibrated", "parametric calibration test",
+     f"observed late rate {med_obs:.3f}", "violated" if med_obs >= TAU_HIGH or med_obs < TAU_MED else "not violated", "descriptive only"),
+    ("H6", f"Order-level calibration null after {CHOSEN}", "parametric calibration test",
      f"ECE={ctest.loc[CHOSEN, 'observed ECE']:.4f}, p={ctest.loc[CHOSEN, 'p-value']:.3f}",
-     "holds" if h6_ok else "rejected", "supported" if h6_ok else "rejected"),
+     "not rejected" if h6_ok else "rejected", "not established" if h6_ok else "rejected"),
     ("H7", "Calibration leaves the human-review load practically unchanged", "paired cluster bootstrap",
      f"Δ={w_.loc['review_load', 'difference']:+.4f} [{w_.loc['review_load', '95% CI low']:+.4f}, {w_.loc['review_load', '95% CI high']:+.4f}]",
-     "small", "supported (< 1 pp)"),
+     "small" if abs(w_.loc["review_load", "difference"]) < 0.01 else "not small", "descriptive, not an equivalence test"),
     ("H8", "Calibration increases escalation and late capture", "paired cluster bootstrap",
      f"Δesc={w_.loc['escalation_load', 'difference']:+.3f}, Δcapture={w_.loc['late_capture_HIGH', 'difference']:+.3f}",
-     "significant", "supported"),
+     str(bool(w_.loc["escalation_load", "significant"] and w_.loc["late_capture_HIGH", "significant"])), "simulation only; inspect direction and intervals"),
 ], columns=["id", "hypothesis", "method", "evidence", "test outcome", "decision"])
 print(h_log.to_string(index=False))
 h_log.to_csv(OUT / "hypothesis_log.csv", index=False)
@@ -1036,13 +1029,12 @@ h_log.to_csv(OUT / "hypothesis_log.csv", index=False)
 # ## 10 · Threats to validity
 # * **Construct validity: the label is partly a definition.** "Late" is real > scheduled days, masked by order
 #   status. Cancelled or fraud-suspected orders are "not late" by construction (DAG v2).
-# * **Internal validity: order leakage in the original split.** The paper's 80/20 split is item-level; most holdout
-#   orders also have items in training. This analysis keeps calibration and evaluation sets order-disjoint and
-#   bootstraps by order, but the frozen model itself inherits the item-level split.
+# * **Internal validity.** Training, calibration and evaluation orders are disjoint in this homework rerun.
+#   This does not retroactively repair or validate the paper's original item-level analysis.
 # * **Simulated human review.** Review and override behaviour is a policy simulation, so workload is measured as
 #   *routed* volume, not human effort.
-# * **External validity.** One public dataset and one frozen model. The landmark-cluster effect depends on the
-#   coarse, shipping-mode-driven feature set, which DAG v2 shows is inherent to these features.
+# * **External validity.** One public dataset and one retrained model. The landmark-cluster effect depends on the
+#   chosen feature set. Neither a DAG fit nor a failed rejection proves causal sufficiency.
 # * **Multiple testing / large n.** Handled with Holm correction plus an effect-size threshold (Cramér's V ≥ 0.10).
 
 # %% [markdown]
@@ -1079,24 +1071,7 @@ summary = {
 (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
 print(json.dumps(summary, indent=2))
 
-print(f"""
-1. Causal model: the domain-prior DAG was falsified ({summary['dag_v1_violated_implications']} violated implications); the revised DAG
-   (payment type → order status → label masking) has {summary['dag_v2_violated_implications']} violations. Given the paper's features,
-   lateness depends on the shipping mode only, so predictions form one cluster per mode.
-2. The class-weighted model behind the decision layer has holdout ECE {summary['decision_model_holdout_ECE']} vs the
-   {summary['paper_reported_ECE_unweighted_model']} reported for the un-weighted model, and under-predicts every mode
-   (calibration test p = {summary['calibration_test_p_uncalibrated']}). Cause: class weighting. The 0-parameter prior-shift
-   correction (π = {summary['train_prior']}) alone reaches evaluation ECE {summary['eval_ECE_prior_shift']}.
-3. The error sits on a landmark: Second Class is predicted {summary['second_class_pred_vs_observed'][0]} but observed
-   {summary['second_class_pred_vs_observed'][1]}, so the original MEDIUM region breaks its qualitative promise.
-4. {CHOSEN} calibration (selected by order-grouped CV) lowers evaluation ECE from {summary['eval_ECE_uncalibrated']} to
-   {summary['eval_ECE_calibrated']} and makes every region consistent; {summary['items_changing_class_pct']}% of items change state.
-5. Workflow: review load {summary['review_load'][0]:.3f} → {summary['review_load'][1]:.3f} (almost unchanged), escalation load
-   {summary['escalation_load'][0]:.3f} → {summary['escalation_load'][1]:.3f}, late capture by expedite actions
-   {summary['late_capture_HIGH'][0]:.3f} → {summary['late_capture_HIGH'][1]:.3f}, HIGH precision
-   {summary['HIGH_precision'][0]:.3f} → {summary['HIGH_precision'][1]:.3f}, expected human overrides
-   {summary['expected_overrides'][0]:.3f} → {summary['expected_overrides'][1]:.3f} per item (paired order-level bootstrap).
-6. Reasoning: ASP selects τ_HIGH = {summary['asp_selected_tau_high']} as the cheapest landmark that keeps all regions consistent and robust;
-   FCA confirms in rule form which operating modes carry the inconsistency.
-""")
+print("Descriptive results of the order-disjoint homework experiment:")
+print(json.dumps(summary, indent=2))
+print("Calibration non-rejection is not proof; DAG checks are exploratory; workflow outcomes are simulated.")
 print(f"All outputs written to {OUT}/")

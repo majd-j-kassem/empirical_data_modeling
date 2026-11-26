@@ -9,4 +9,5 @@ ipykernel
 # optional
 # clingo            # solve the ASP program with clingo (§7)
 # ydata-profiling   # HTML profiling report (§1)
-# lightgbm          # regenerate frozen predictions (scripts_and_models/12_decision_layer.py)
+lightgbm>=4.0  # required for the order-disjoint homework retraining
+
